@@ -1,0 +1,54 @@
+# What this package can be checked for: the reading of PartCAD's URDF and its
+# sidecar with no engine at all, Bullet on scenes PartCAD exported, and every
+# claim the package in tests/data declares, run by PartCAD end to end.
+#
+# Nightly as well as on a push, because half of what is under test is PartCAD's
+# sandbox contract -- the URDF export's sidecar, 'kinematics', 'naming', the
+# world in a run's request -- which lives in a package with a release cycle of
+# its own. Installed from PartCAD's `devel` rather than from PyPI, so that a
+# change there that moves the contract fails here before it is released.
+name: Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The interpreters upstream PyBullet ships wheels for, of those PartCAD supports.
+        python-version: ["3.10", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          set -e
+          python -m pip install --upgrade pip
+          python -m pip install pytest pyyaml "partcad @ git+https://github.com/partcad/partcad@devel"
+          # The engine, as the plugin's `pythonRequirements` asks the sandbox
+          # for it, so that test_pybullet.py runs rather than skips; and FFmpeg
+          # for the video.
+          python -m pip install "pybullet>=3.2.6,<4" numpy "imageio-ffmpeg>=0.5,<1"
+
+      - name: Run the tests
+        run: pytest -v

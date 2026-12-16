@@ -1,0 +1,135 @@
+{
+ "bodies": {
+  "bar": {
+   "displacement": {
+    "centerOfVolume": [
+     149.99999999999997,
+     9.473903143468002e-18,
+     0.0
+    ],
+    "volume": 60000.0
+   },
+   "frame": [
+    [
+     0.7071067811865476,
+     -0.7071067811865475,
+     0.0,
+     0.0
+    ],
+    [
+     -0.0,
+     2.220446049250313e-15,
+     -10.0
+    ]
+   ],
+   "parts": [
+    {
+     "label": "subject/bar",
+     "part": "//pub/examples/partcad/feature_simulate_joints:bar",
+     "placement": null
+    }
+   ],
+   "path": [
+    "bar"
+   ],
+   "pose": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     5.951495925657761e-31,
+     30.0,
+     400.0
+    ]
+   ]
+  },
+  "subject": {
+   "displacement": {
+    "centerOfVolume": [
+     2.442490654175345e-17,
+     3.5527136788005016e-17,
+     0.0
+    ],
+    "volume": 63999.999999999985
+   },
+   "frame": [
+    [
+     1.0,
+     -0.0,
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0,
+     -0.0
+    ]
+   ],
+   "parts": [
+    {
+     "label": "subject/frame",
+     "part": "//pub/examples/partcad/feature_simulate_joints:frame",
+     "placement": null
+    }
+   ],
+   "path": [
+    "frame"
+   ],
+   "pose": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     400.0
+    ]
+   ]
+  }
+ },
+ "format": "urdf",
+ "joints": {
+  "swing": {
+   "initial": [
+    90.0
+   ],
+   "joint": "swing",
+   "map": {
+    "coordinates": [
+     {
+      "factor": 57.29577951308232,
+      "freedom": "turn",
+      "parameter": "turnZ",
+      "start": 0.0
+     }
+    ],
+    "followers": [],
+    "freedoms": 1,
+    "joint": "swing",
+    "kind": "revolute"
+   },
+   "path": [
+    "swing"
+   ]
+  }
+ },
+ "names": {
+  "body": {
+   "bar": "bar",
+   "subject": "frame"
+  },
+  "joint": {
+   "swing": "swing"
+  },
+  "scene": {
+   "bolted": "bolted"
+  }
+ },
+ "version": 1
+}

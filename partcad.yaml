@@ -1,0 +1,138 @@
+# The PyBullet plugin for PartCAD: a PartCAD scene simulated in Bullet.
+#
+# One entry point, 'simulation:', because the format it reads is PartCAD's own:
+# URDF, which PartCAD's '//builtin/import' reads and '//builtin/export' writes,
+# and which PyBullet reads. What a URDF cannot say a simulation needs, PartCAD's
+# exporter writes beside it when the simulation asks for it ('names_file',
+# below); the scene's gravity and fluid PartCAD hands the run in its request.
+#
+# What is inside `before` and `after` is the vocabulary the MuJoCo, Gazebo and
+# SAPIEN plugins report in, so one `validation:` reads the same against each:
+# see README.md.
+
+name: //pub/feature/simulate/pybullet
+desc: Simulating a PartCAD scene in Bullet, through PyBullet.
+
+# The PartCAD whose URDF export writes the names sidecar a simulation reads and
+# whose runner hands a plugin the scene's world (partcad/partcad#1066); an
+# older one would start every joint at zero and every scene under Earth's
+# gravity in a vacuum. The release #1066 is expected to ship in, written before
+# it merged, and corrected when the real one is known.
+partcad: ">=0.10.99"
+
+docs:
+  intro: |
+    [PyBullet](https://pybullet.org/) is the Python API of the
+    [Bullet](https://github.com/bulletphysics/bullet3) physics engine: rigid
+    bodies, Featherstone articulations, and a contact solver that robotics has
+    used for a decade. This package runs a PartCAD scene in it.
+
+    `pc qual test --simulation` runs one under gravity and reports what
+    happened in the vocabulary the MuJoCo, Gazebo and SAPIEN plugins report
+    in -- `bodies` (mm, `w x y z`), `joints` (degrees and millimetres, under
+    PartCAD's names) and every body's `loads` -- so a `validation:` reads the
+    same against each. The scene goes in as **URDF**, written by PartCAD's own
+    exporter with the names sidecar beside it; nothing has to be installed by
+    hand, and nothing opens a window.
+
+    ### What Bullet is told
+
+    | | Bullet's or PyBullet's own | What this package sets |
+    | --- | --- | --- |
+    | joint motors | on, holding every joint still | off |
+    | joint friction | not applied | URDF's `<dynamics friction>`, as a velocity motor aiming for nought with that much to give |
+    | joint damping | -- | URDF's `<dynamics damping>` |
+    | inertia | worked out from the collision shape | the URDF's, which is PartCAD's |
+    | body friction | 0.5 | the part's material's `mu` (URDF's `<gazebo><mu1>`); 1.0 where none is stated |
+    | how two sides combine | their **product** | (Bullet's: MuJoCo takes the larger, DART the smaller, PhysX the mean) |
+    | link damping | 0.04 | nought |
+    | collision margin | 1 mm | nought (`collision_margin`) |
+    | sleeping | yes | never |
+    | step | 1/240 s | 1 ms unless `timestep` says otherwise |
+
+    **Friction is the product of the two sides.** A body on the ground (1.0)
+    meets it at its own coefficient, and two bodies of one material at that
+    coefficient squared: PTFE (0.04) on PTFE at 0.0016, aluminium (1.05) on
+    aluminium at 1.1. A PTFE block on the floor of a world tilted 15 degrees
+    slides here, where MuJoCo (the larger, 1.0) and PhysX (the mean, 0.52)
+    hold it.
+
+    ### What Bullet cannot run, here
+
+    URDF's `planar` joint is refused before anything is stepped: Bullet builds
+    it with in-plane axes and an order of its own that PartCAD's joint map
+    does not say how to read back. PartCAD's URDF export already refuses a
+    cylindrical, screw, universal, ball or composite joint; MuJoCo runs all of
+    them.
+
+    ### A fluid
+
+    Bullet models no fluid. A scene's `medium:` is Archimedes' lift on every
+    body at its centre of buoyancy, from what PartCAD says it displaces, and
+    the run warns that the fluid's drag is not modelled.
+  usage: |
+    ```yaml
+    dependencies:
+      sim-pybullet:
+        type: git
+        url: <this repository>
+
+    assemblies:
+      stack:
+        type: assy
+        qual:
+          sim:
+            stands:
+              path: sim-pybullet:pybullet
+              offset: [[0, 0, 10], [0, 0, 1], 0]
+              validation: |
+                max(
+                    abs(after["bodies"][name]["pos"][2] - before["bodies"][name]["pos"][2])
+                    for name in before["bodies"]
+                ) < 2.0
+    ```
+
+    ```shell
+    pc qual test --simulation -a stack
+    pc qual test --simulation --json -a stack
+    ```
+
+simulation:
+  pybullet:
+    desc: Run the scene in Bullet, through PyBullet, and report where everything ended up and what acted on it.
+    url: https://pybullet.org/
+    path: simulate_pybullet.py
+    # Upstream PyBullet, the Bullet project's own package. Its newest release,
+    # 3.2.7, ships wheels for CPython 3.6 to 3.11 on Linux x86_64 only; on any
+    # other interpreter or platform pip builds it from its source
+    # distribution, which needs a C++ compiler and takes a few minutes, once
+    # per sandbox. The sandbox below is 3.11, where a Linux x86_64 machine gets
+    # the wheel. A fork published as 'pybullet-arm64' ships wheels for more
+    # platforms; it is not used, because it is not the Bullet project's and
+    # nothing here can vouch for what is in it.
+    #
+    # numpy for the loads and the pictures (PyBullet does not bring it), and
+    # FFmpeg for the video of the run PartCAD asks for.
+    pythonVersion: "3.11"
+    pythonRequirements:
+      - pybullet>=3.2.6,<4
+      - numpy>=1.24
+      - imageio-ffmpeg>=0.5,<1
+    format: urdf
+    formatOptions:
+      names_file: true
+    duration: 10.0
+    # Bullet's step, in seconds, when the run states none: a millisecond.
+    # timestep: 0.001
+    #
+    # The gravity to run under, in m/s^2, over the scene's. No default.
+    # gravity: [0.0, 0.0, -9.81]
+    samples: 0
+    loads: true
+    # A ground plane at z = 0, as every PartCAD plugin writes one. Its friction
+    # is 1.0.
+    ground: true
+    # The margin every collision shape is grown by, in metres. Bullet's own is
+    # a millimetre, which a 20 mm block set down on the floor rested on.
+    collision_margin: 0.0
+    # timeout: 300

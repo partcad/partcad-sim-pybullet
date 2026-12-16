@@ -1,0 +1,10 @@
+links:
+  - part: frame
+    location: [[0, 0, 0], [0, 0, 1], 0]
+  - part: bar
+    connect:
+      name: frame
+      with: eye
+      to: axle
+      joint: swing
+      toParams: { turnZ: 90 }

@@ -1,0 +1,232 @@
+# A package that simulates its objects through this plugin, for the tests to use.
+#
+# It declares the plugin as a `local` dependency on the repository this file is
+# in, which is what a user's package declares as a `git` one, so that what is
+# under test is the plugin used the way a package uses it. Deliberately
+# unnamed: a root package's `name:` would put the plugin under it, and
+# `sim-pybullet:pybullet` would resolve to nothing.
+#
+# Every part is `type: basic`, built from its numbers in PartCAD's own process,
+# so that the tests need no CAD sandbox; and every claim is a closed form, the
+# same ones PartCAD's own examples (feature_simulate, feature_simulate_joints)
+# hold MuJoCo and Gazebo to.
+
+dependencies:
+  sim-pybullet:
+    type: local
+    path: ../..
+
+materials:
+  aluminium:
+    density: 2700
+    mu: 1.05
+  ptfe:
+    density: 2200
+    mu: 0.04
+  water:
+    density: 999.1
+    viscosity: 0.001138
+
+interfaces:
+  axle:
+    ports:
+      pin: [[0, 0, 0], [0, 0, 1], 0]
+    motion:
+      type: revolute
+      limits: { lower: -120, upper: 120 }
+  eye:
+    ports:
+      bore: [[0, 0, 0], [0, 0, 1], 0]
+    mates:
+      axle: {}
+
+parts:
+  block:
+    desc: A 20 mm cube of aluminium, centred on its own origin
+    type: basic
+    cuboid: [20, 20, 20]
+    properties:
+      material: :aluminium
+    qual:
+      sim:
+        rests:
+          desc: Set down on the floor, it stays where it was put, held up by the floor with its weight
+          path: sim-pybullet:pybullet
+          offset: [[0, 0, 10], [0, 0, 1], 0]
+          params:
+            duration: 1.0
+          validation: |
+            all(
+                abs(after["bodies"][name]["pos"][2] - before["bodies"][name]["pos"][2]) < 0.5
+                and abs(
+                    sum(l["force"][2] for l in after["bodies"][name]["loads"] if l["kind"] == "contact")
+                    - after["bodies"][name]["mass"] * 9.81
+                ) < 0.01 * after["bodies"][name]["mass"] * 9.81
+                for name in before["bodies"]
+            )
+        falls:
+          desc: Dropped from 100 mm, it falls g t^2 / 2 -- 49.05 mm in 0.1 s
+          path: sim-pybullet:pybullet
+          offset: [[0, 0, 110], [0, 0, 1], 0]
+          params:
+            duration: 0.1
+            timestep: 0.0005
+          validation: |
+            all(
+                abs((before["bodies"][name]["pos"][2] - after["bodies"][name]["pos"][2]) / 49.05 - 1) < 0.01
+                for name in before["bodies"]
+            )
+  float:
+    desc: A sealed float - a 20 mm cube that weighs 3 g, less than the 8 g of water it displaces
+    type: basic
+    cuboid: [20, 20, 20]
+    properties:
+      physics:
+        mass: 0.003
+    qual:
+      sim:
+        floats:
+          desc: It rises at (rho V - m) g / m -- 16.33 m/s^2, since nothing but its lift and its weight act on it
+          path: sim-pybullet:pybullet
+          scene: :tank
+          offset: [[0, 0, 100], [0, 0, 1], 0]
+          params:
+            duration: 0.2
+          validation: |
+            all(
+                abs(after["bodies"][name]["acc"][2] / ((999.1 * 8e-6 - 0.003) * 9.81 / 0.003) - 1) < 0.01
+                for name in before["bodies"]
+            )
+  frame:
+    desc: A 40 mm cube, its axle on the +Y face
+    type: basic
+    cuboid: [40, 40, 40]
+    implements:
+      axle:
+        side: [[0, 20, 0], [1, 0, 0], -90]
+  bar:
+    desc: A 300 x 20 x 10 mm bar, its eye on the end that sits on the origin
+    type: basic
+    cuboid: [300, 20, 10]
+    offset: [[150, 0, 0], [0, 0, 1], 0]
+    implements:
+      eye:
+        end: [[0, -10, 0], [1, 0, 0], 90]
+  ptfe_block:
+    type: basic
+    cuboid: [20, 20, 20]
+    properties:
+      material: :ptfe
+
+assemblies:
+  pendulum:
+    desc: The bar hung by one end from the frame, released level
+    type: assy
+    path: pendulum.assy
+    qual:
+      sim:
+        swings_through:
+          desc: |
+            It passes the bottom at sqrt(2 g d / (I/m)) = 567.41 deg/s, K(sin 45 deg) sqrt((I/m) / (g d)) =
+            0.26477 s in, and its start reads 90
+          path: sim-pybullet:pybullet
+          scene: :bolted
+          offset: [[0, 0, 400], [0, 0, 1], 0]
+          params:
+            duration: 0.6
+            samples: 599
+            timestep: 0.0005
+          validation: |
+            (
+                abs(before["joints"]["swing"]["pos"] - 90) < 1e-6
+                and abs(
+                    max(abs(s["joints"]["swing"]["vel"]) for s in result["samples"])
+                    / ((2 * 9.81 * 0.15 / (0.3 ** 2 / 3 + 0.01 ** 2 / 12)) ** 0.5 * 180 / 3.14159265)
+                    - 1
+                ) < 0.01
+                and abs(
+                    min(
+                        a["time"]
+                        + (b["time"] - a["time"])
+                        * a["joints"]["swing"]["pos"]
+                        / (a["joints"]["swing"]["pos"] - b["joints"]["swing"]["pos"])
+                        for a, b in zip(result["samples"], result["samples"][1:])
+                        if a["joints"]["swing"]["pos"] > 0 >= b["joints"]["swing"]["pos"]
+                    )
+                    / (1.854075 * ((0.3 ** 2 / 3 + 0.01 ** 2 / 12) / (9.81 * 0.15)) ** 0.5)
+                    - 1
+                ) < 0.01
+            )
+
+scenes:
+  bolted:
+    desc: An empty world with whatever is simulated in it bolted down by its root
+    type: assy
+    path: bolted.assy
+    gravity: [0, 0, -9.81]
+    parameters:
+      subject: {type: string, default: pendulum}
+      subject_kind: {type: string, default: assembly}
+      subject_offset: {type: string, default: "0 0 400 0 0 1 0"}
+  tilted:
+    desc: An empty world whose gravity leans 15 degrees off vertical, towards +X - a ramp with no edge
+    type: assy
+    path: subject.assy
+    gravity: [2.539, 0, -9.476]
+    parameters:
+      subject: {type: string, default: slippery}
+      subject_kind: {type: string, default: scene}
+      subject_offset: {type: string, default: "0 0 10 0 0 1 0"}
+  tank:
+    desc: A tank of fresh water
+    type: assy
+    path: subject.assy
+    medium: :water
+    gravity: [0, 0, -9.81]
+    parameters:
+      subject: {type: string, default: float}
+      subject_kind: {type: string, default: part}
+      subject_offset: {type: string, default: "0 0 100 0 0 1 0"}
+  stable:
+    desc: Two aluminium blocks, the upper one squarely on top of the lower one
+    type: assy
+    path: stack.assy
+    parameters:
+      block: {type: string, default: block}
+    qual:
+      sim:
+        stands:
+          desc: Pulled sideways by a quarter of its weight (tan 15 deg = 0.268), aluminium (1.05) holds
+          path: sim-pybullet:pybullet
+          scene: :tilted
+          offset: [[0, 0, 10], [0, 0, 1], 0]
+          params:
+            duration: 3.0
+          validation: |
+            max(
+                sum((a - b) ** 2 for a, b in zip(after["bodies"][name]["pos"], before["bodies"][name]["pos"])) ** 0.5
+                for name in before["bodies"]
+            ) < 5.0
+  slippery:
+    desc: The same stack in PTFE (0.04), which does not hold
+    type: assy
+    path: stack.assy
+    parameters:
+      block: {type: string, default: ptfe_block}
+    qual:
+      sim:
+        slides_off:
+          desc: |
+            The top block slides off the bottom one and falls to the floor. Bullet multiplies the two sides of a
+            contact, so PTFE meets PTFE at 0.0016 and the floor (1.0) at 0.04 -- under tan 15 deg too, so the bottom
+            block slides away as well, where under MuJoCo (the larger of the two) it stays
+          path: sim-pybullet:pybullet
+          scene: :tilted
+          offset: [[0, 0, 10], [0, 0, 1], 0]
+          params:
+            duration: 3.0
+          validation: |
+            max(
+                before["bodies"][name]["pos"][2] - after["bodies"][name]["pos"][2]
+                for name in before["bodies"]
+            ) > 5.0

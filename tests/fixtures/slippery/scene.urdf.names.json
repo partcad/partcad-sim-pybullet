@@ -1,0 +1,108 @@
+{
+ "bodies": {
+  "bottom": {
+   "displacement": {
+    "centerOfVolume": [
+     1.2212453270876725e-17,
+     1.7763568394002508e-17,
+     0.0
+    ],
+    "volume": 7999.999999999998
+   },
+   "frame": [
+    [
+     1.0,
+     -0.0,
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0,
+     -0.0
+    ]
+   ],
+   "parts": [
+    {
+     "label": "subject/bottom",
+     "part": "//pub/examples/partcad/feature_simulate:block_ptfe",
+     "placement": null
+    }
+   ],
+   "path": [
+    "bottom"
+   ],
+   "pose": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     10.0
+    ]
+   ]
+  },
+  "top": {
+   "displacement": {
+    "centerOfVolume": [
+     1.2212453270876725e-17,
+     1.7763568394002508e-17,
+     0.0
+    ],
+    "volume": 7999.999999999998
+   },
+   "frame": [
+    [
+     1.0,
+     -0.0,
+     -0.0,
+     -0.0
+    ],
+    [
+     -0.0,
+     -0.0,
+     -0.0
+    ]
+   ],
+   "parts": [
+    {
+     "label": "subject/top",
+     "part": "//pub/examples/partcad/feature_simulate:block_ptfe",
+     "placement": null
+    }
+   ],
+   "path": [
+    "top"
+   ],
+   "pose": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     30.0
+    ]
+   ]
+  }
+ },
+ "format": "urdf",
+ "joints": {},
+ "names": {
+  "body": {
+   "bottom": "bottom",
+   "top": "top"
+  },
+  "scene": {
+   "tilted;subject=slippery": "tilted_subject_slippery"
+  }
+ },
+ "version": 1
+}

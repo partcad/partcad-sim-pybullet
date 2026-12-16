@@ -1,0 +1,61 @@
+{
+ "bodies": {
+  "subject": {
+   "displacement": {
+    "centerOfVolume": [
+     1.2212453270876725e-17,
+     1.7763568394002508e-17,
+     0.0
+    ],
+    "volume": 7999.999999999998
+   },
+   "frame": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     100.0
+    ]
+   ],
+   "parts": [
+    {
+     "label": "subject",
+     "part": "//pub/examples/partcad/feature_simulate:float",
+     "placement": null
+    }
+   ],
+   "path": [
+    "subject"
+   ],
+   "pose": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     100.0
+    ]
+   ]
+  }
+ },
+ "format": "urdf",
+ "joints": {},
+ "names": {
+  "body": {
+   "subject": "subject"
+  },
+  "scene": {
+   "tank;subject=float": "tank_subject_float"
+  }
+ },
+ "version": 1
+}

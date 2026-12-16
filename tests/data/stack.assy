@@ -1,0 +1,8 @@
+# Two blocks, one squarely on the other.
+links:
+  - part: "{{ param_block }}"
+    name: bottom
+    location: [[0, 0, 0], [0, 0, 1], 0]
+  - part: "{{ param_block }}"
+    name: top
+    location: [[0, 0, 20], [0, 0, 1], 0]

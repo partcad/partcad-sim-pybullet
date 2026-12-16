@@ -1,0 +1,52 @@
+<?xml version="1.0" ?>
+<robot name="tilted_subject_slippery" version="1.0">
+  <link name="world"/>
+  <link name="bottom">
+    <inertial>
+      <origin xyz="1.2212453270876725e-20 1.776356839400251e-20 0.0" rpy="0.0 0.0 0.0"/>
+      <mass value="0.017599999999999994"/>
+      <inertia ixx="1.1733333333333339e-06" ixy="-3.9079850466805518e-25" ixz="-3.9079850466805518e-25" iyy="1.1733333333333339e-06" iyz="-3.9079850466805518e-25" izz="1.1733333333333339e-06"/>
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="scene_meshes/bottom.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="ptfe"/>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="scene_meshes/bottom.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <link name="top">
+    <inertial>
+      <origin xyz="1.2212453270876725e-20 1.776356839400251e-20 0.0" rpy="0.0 0.0 0.0"/>
+      <mass value="0.017599999999999994"/>
+      <inertia ixx="1.1733333333333339e-06" ixy="-3.9079850466805518e-25" ixz="-3.9079850466805518e-25" iyy="1.1733333333333339e-06" iyz="-3.9079850466805518e-25" izz="1.1733333333333339e-06"/>
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="scene_meshes/bottom.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="ptfe"/>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="scene_meshes/bottom.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="world_to_bottom" type="floating">
+    <origin xyz="0.0 0.0 0.01" rpy="0.0 -0.0 0.0"/>
+    <parent link="world"/>
+    <child link="bottom"/>
+  </joint>
+  <joint name="world_to_top" type="floating">
+    <origin xyz="0.0 0.0 0.03" rpy="0.0 -0.0 0.0"/>
+    <parent link="world"/>
+    <child link="top"/>
+  </joint>
+  <gazebo reference="bottom"><mu1>0.04</mu1></gazebo>
+  <gazebo reference="top"><mu1>0.04</mu1></gazebo>
+</robot>

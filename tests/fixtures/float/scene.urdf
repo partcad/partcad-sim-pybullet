@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<robot name="tank_subject_float" version="1.0">
+  <link name="subject">
+    <inertial>
+      <origin xyz="1.2212453270876725e-20 1.776356839400251e-20 0.1" rpy="0.0 0.0 0.0"/>
+      <mass value="0.003"/>
+      <inertia ixx="2.0000000000000012e-07" ixy="-6.661338147750941e-26" ixz="-6.661338147750941e-26" iyy="2.0000000000000012e-07" iyz="-6.661338147750941e-26" izz="2.0000000000000012e-07"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.0 0.0 0.1" rpy="0.0 -0.0 0.0"/>
+      <geometry>
+        <mesh filename="scene_meshes/subject.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.0 0.0 0.1" rpy="0.0 -0.0 0.0"/>
+      <geometry>
+        <mesh filename="scene_meshes/subject.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+  </link>
+</robot>
