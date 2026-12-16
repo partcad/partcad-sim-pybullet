@@ -230,3 +230,10 @@ def test_the_pictures_and_the_video_are_drawn_from_the_scene_s_own_meshes(tmp_pa
     directory = tmp_path / "slippery"
     for name in ("before.png", "after.png", "video.webm"):
         assert (directory / name).stat().st_size > 0
+
+
+def test_asked_what_it_can_do_it_says_friction_one_coefficient_a_part(tmp_path):
+    assert simulate_pybullet.process(str(tmp_path), {"api": "caps"}) == {
+        "success": True,
+        "caps": {"friction": ["part"]},
+    }

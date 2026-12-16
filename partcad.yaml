@@ -18,7 +18,7 @@ desc: Simulating a PartCAD scene in Bullet, through PyBullet.
 # older one would start every joint at zero and every scene under Earth's
 # gravity in a vacuum. The release #1066 is expected to ship in, written before
 # it merged, and corrected when the real one is known.
-partcad: ">=0.10.99"
+partcad: ">=0.10.101"
 
 docs:
   intro: |

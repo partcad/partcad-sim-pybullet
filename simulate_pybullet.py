@@ -104,7 +104,16 @@ WAYS_ON = (
 )
 
 
+# What this plugin says it can do, when PartCAD asks ('"api": "caps"', see
+# 'wrappers/wrapper_simulate.py' in PartCAD): friction one coefficient a part,
+# which is all a URDF states of it -- Bullet could take one a face, and a URDF
+# collides each part as one shape with one material.
+CAPS = {"friction": ["part"]}
+
+
 def process(path, request):
+    if request.get("api") == "caps":
+        return {"success": True, "caps": CAPS}
     started = time.monotonic()
     import pybullet
 
