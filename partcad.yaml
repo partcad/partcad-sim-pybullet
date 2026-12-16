@@ -75,7 +75,7 @@ docs:
     dependencies:
       sim-pybullet:
         type: git
-        url: <this repository>
+        url: https://github.com/partcad/partcad-sim-pybullet.git
 
     assemblies:
       stack:

@@ -13,7 +13,7 @@ so a `validation:` reads the same against each.
 dependencies:
   sim-pybullet:
     type: git
-    url: <this repository>
+    url: https://github.com/partcad/partcad-sim-pybullet.git
 
 parts:
   block:
