@@ -664,12 +664,17 @@ class Scene:
         return found
 
     def write_pieces(self, directory, strip_visuals=False):
-        """Write every piece as a URDF of its own in 'directory', and return them with their 'path' set."""
+        """Write every piece as a URDF of its own in 'directory', and return them with their 'path' set.
+
+        Named '<scene>_piece_<n>.urdf': with no dots but the extension's, since
+        an importer that names what it makes after the file (Isaac Sim's) warns
+        of a dot in a USD prim's name.
+        """
         found = self.pieces()
         stem = os.path.splitext(os.path.basename(self.urdf.path))[0]
         for index, piece in enumerate(found):
             piece.path = self.urdf.write(
-                os.path.join(directory, "%s.piece-%d.urdf" % (stem, index)), piece.links, strip_visuals
+                os.path.join(directory, "%s_piece_%d.urdf" % (stem, index)), piece.links, strip_visuals
             )
         return found
 
