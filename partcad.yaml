@@ -16,8 +16,7 @@ desc: Simulating a PartCAD scene in Bullet, through PyBullet.
 # The PartCAD whose URDF export writes the names sidecar a simulation reads and
 # whose runner hands a plugin the scene's world (partcad/partcad#1066); an
 # older one would start every joint at zero and every scene under Earth's
-# gravity in a vacuum. The release #1066 is expected to ship in, written before
-# it merged, and corrected when the real one is known.
+# gravity in a vacuum. 0.10.101 is the release #1066 shipped in.
 partcad: ">=0.10.101"
 
 docs:
