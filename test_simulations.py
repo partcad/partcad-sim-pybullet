@@ -17,6 +17,7 @@ its world and writes the sidecar.
 """
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -64,3 +65,27 @@ def test_the_claim_holds(context, kind, name, claim):
     assert result.error is None, result.error
     assert result.passed is True, "%s:%s did not validate: %s" % (name, claim, result.problem)
     assert result.result["simulator"] == "pybullet"
+
+
+def test_partcad_draws_the_run_from_its_poses_and_its_record_keeps_the_scene(context):
+    """A PartCAD that draws a run itself asks for its poses (the declaration's 'feed: poses'), not pictures.
+
+    And the run's record - its directory - keeps the scene Bullet was started with,
+    for 'pc qual sim export'.
+    """
+    if not hasattr(simulation, "feed_of"):
+        pytest.skip("this PartCAD draws no run itself (partcad/partcad#1078)")
+    shape = context.get_part(":block")
+    (entry,) = [entry for entry in simulation.of_shape(shape) if entry.name == "falls"]
+    result = asyncio.run(simulation.run_async(context, shape, "part", entry, report=False))
+    assert result.error is None, result.error
+    fed = result.result["feed"]
+    # A tenth of a second at 25 frames a second: frames at 0, 0.04 and 0.08 s.
+    assert fed["kind"] == "poses" and fed["frames"] == 3 and fed["manifest"]["bodies"] == ["subject"]
+    assert "snapshots" not in result.result and "video" not in result.result
+    directory = simulation.run_directory(context, "%s:%s" % (shape.project_name, shape.name), "falls")
+    record = os.path.join(directory, "record.json")
+    with open(record, encoding="utf-8") as f:
+        kept = json.load(f)["kept"]
+    assert kept["urdf"] == ["scene.urdf", "scene_meshes/subject.stl", "scene.urdf.names.json"]
+    assert sorted(kept) == ["urdf"]

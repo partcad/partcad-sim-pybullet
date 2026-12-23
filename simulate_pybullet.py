@@ -500,6 +500,11 @@ def run(p, path, request, started):
         film = urdf_scene.Film(world, request["video"], duration, warnings) if request.get("video") else None
         if film is not None:
             film.watch(simulated, model.link_poses)
+        # The poses a PartCAD that draws the run itself asks for instead of
+        # pictures, frame by frame as Bullet steps ('urdf_scene.Feed').
+        grounded = request.get("ground", True) is not False
+        poses_feed = urdf_scene.Feed(world, request, timestep, gravity, duration, grounded)
+        poses_feed.watch(simulated, model.link_poses, model.joint_values)
 
         trace = []
         interval = duration / (samples + 1) if samples > 0 else None
@@ -525,6 +530,7 @@ def run(p, path, request, started):
             guard.check(steps, simulated, duration)
             if film is not None:
                 film.watch(simulated, model.link_poses)
+            poses_feed.watch(simulated, model.link_poses, model.joint_values)
             if next_sample is not None and simulated >= next_sample - urdf_scene.FRAME_SLACK and len(trace) < samples:
                 trace.append(snapshot(model, simulated, timestep, gravity, buoyancy, applied, loads))
                 next_sample += interval
@@ -565,6 +571,10 @@ def run(p, path, request, started):
             recorded = film.record(path, guard.deadline, warnings)
             if recorded:
                 result["video"] = recorded
+        if poses_feed.problem:
+            warnings.append(poses_feed.problem)
+        # The scene Bullet was started with, kept for 'pc qual sim export -t urdf'.
+        urdf_scene.keep(request, scene_file, warnings)
         if warnings:
             result["warnings"] = warnings
         if notes:

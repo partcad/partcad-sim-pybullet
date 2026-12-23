@@ -136,13 +136,59 @@ minutes, once per sandbox. The plugin asks for a 3.11 sandbox. A fork published
 as `pybullet-arm64` has wheels for more platforms and is not used: it is not
 the Bullet project's.
 
+## The poses PartCAD draws the run from
+
+A PartCAD that draws a run itself (0.10.129 on, reading `feed: poses` on this
+package's declaration) asks for no picture and no video. It asks instead for
+the run's *poses*: where every body is, at 25 frames a second of simulated
+time, and each joint's position - written as Bullet steps, frame by frame
+into the spool its request names, so that PartCAD takes each frame while the
+run is still going, and draws the run from any viewpoint, at any size, over any
+stretch of it, afterwards and without running it again (`urdf_scene.Feed`). A
+frame is the first step at or past its instant, as a video's frame is; a body's
+pose is the one the run's readings report, under PartCAD's name, in
+millimetres; a joint's position is its reading's, in degrees or millimetres
+from PartCAD's zero. Before the first frame, the feed's manifest names the
+bodies, says what this plugin added to the scene PartCAD wrote - the ground, a
+plane through the origin facing up - and the step, the gravity and the length
+of the run, so that what PartCAD draws is what Bullet saw.
+
+With it, `pc qual sim render` draws the run from any `--view`, writes it as an
+animated glTF (`-t glb`), and `pc qual sim export -t csv` writes its
+trajectory. A PartCAD from before asks for the pictures and the video, which
+this package still draws (see below).
+
+## What a run keeps
+
+A run also keeps the scene Bullet was started with, for the next tool, in
+PartCAD's record of the run - the directory the scene was exported into
+(`urdf_scene.keep`):
+
+| type | what it is |
+| --- | --- |
+| `urdf` | the URDF PartCAD wrote, the meshes it refers to (`<scene>_meshes/` unless a package's export put them elsewhere: read from the URDF, not assumed) and the sidecar of PartCAD's names (`<scene>.urdf.names.json`) |
+
+```shell
+pc qual sim export -t urdf :block       # block.<simulation>.urdf/: the scene, its meshes, its names
+```
+
+It is handed out as PartCAD wrote it, so the `urdf` directory opens in any
+tool that reads URDF as it is - not the pieces Bullet is handed one free
+body at a time (see "How a scene reaches Bullet"), which name their meshes
+where they are on the machine that ran. A URDF has nowhere to say the step and
+the gravity a run used; the record's states and `pc qual sim export -t yaml`
+do. A file reached through a link is not kept, and the run says so in a
+warning. `keeps:` on the `simulation:` declaration says the same, so any other
+type is refused before anything runs. The record is cached with the run, so
+exporting a run that has not changed runs nothing.
+
 ## Bounds, pictures and video
 
 As in PartCAD's other plugins: a run that asks for something absurd is refused
 before it starts, one that would outlast its budget stops itself and says how
 far it got, and one whose state stops being a number stops at once. The
-snapshots and the video are drawn on the CPU by `snapshot_raster.py` from the
-URDF's own meshes.
+snapshots and the video a PartCAD from before 0.10.129 asks for are drawn on
+the CPU by `snapshot_raster.py` from the URDF's own meshes.
 
 ## Development
 
@@ -150,6 +196,12 @@ URDF's own meshes.
 pip install pytest pyyaml "pybullet>=3.2.6,<4" numpy imageio-ffmpeg "partcad @ git+https://github.com/partcad/partcad@devel"
 pytest -v
 ```
+
+`test_urdf_scene.py` needs no engine; `test_pybullet.py` runs Bullet on scenes
+PartCAD exported (`tests/fixtures`), and `test_feed.py` the poses those runs
+hand over and the scene they keep; `test_simulations.py` runs every claim the
+package in `tests/data` declares through PartCAD, closed forms all, and one run
+drawn from its poses with its scene in its record.
 
 `urdf_scene.py`, `snapshot_raster.py`, `test_urdf_scene.py` and `conftest.py` are
 copies of files shared with PartCAD's other URDF plugins: edit them there and

@@ -347,6 +347,255 @@ def test_the_pose_arithmetic_is_urdf_s():
     assert urdf_scene.compose(pose, urdf_scene.inverse(pose))[1] == pytest.approx((0.0, 0.0, 0.0), abs=1e-12)
 
 
+#
+# The poses PartCAD draws the run from
+#
+
+
+def _feed_asked(tmp_path, rate=25.0):
+    """What a PartCAD that draws the run itself asks: a spool, and the feed's kind and rate."""
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    return {"feed": {"spool": str(spool), "kind": "poses", "rate": rate}, "feed_spool": str(spool)}, spool
+
+
+def _swinging(scene, steps, timestep):
+    """A run of the pendulum, as an engine would step it: the frame held up, the bar turning a degree a step."""
+    for step in range(steps + 1):
+        angle = math.radians(step)
+        turn = (math.cos(angle / 2), 0.0, 0.0, math.sin(angle / 2))
+        poses = {"world": urdf_scene.IDENTITY, "frame": ((1, 0, 0, 0), (0.0, 0.0, 0.4)), "bar": (turn, (0, 0.02, 0.4))}
+        yield step * timestep, poses, {"swing": (math.pi / 2 + angle, 1.0)}
+
+
+def test_a_feed_hands_over_every_body_under_partcad_s_name_at_its_rate(tmp_path):
+    feed = pytest.importorskip("feed", reason="this PartCAD has no feeds")
+    asked, spool = _feed_asked(tmp_path)
+    scene = urdf_scene.Scene(pendulum(tmp_path))
+    poses_feed = urdf_scene.Feed(scene, asked, 0.01, (0.0, 0.0, -9.81), 0.2)
+    assert poses_feed
+    for simulated, poses, values in _swinging(scene, 20, 0.01):
+        poses_feed.watch(simulated, poses, values)
+
+    names = sorted(os.listdir(spool))
+    # One frame every 1/25 s from nought: at 0, 0.04, ... 0.2 -- the first step at or past each instant.
+    assert names == ["frame-%08d.json" % k for k in range(6)] + ["manifest.json"]
+    frames = [feed.decode_frame((spool / name).read_bytes(), k) for k, name in enumerate(names[:-1])]
+    assert [frame["time"] for frame in frames] == pytest.approx([0.0, 0.04, 0.08, 0.12, 0.16, 0.2])
+    # What a reading says of each body, in millimetres, under PartCAD's names.
+    assert frames[0]["bodies"] == scene.bodies_reading(next(_swinging(scene, 0, 0.01))[1])
+    assert frames[0]["bodies"]["subject"] == {"pos": [0.0, 0.0, 400.0], "quat": [1.0, 0.0, 0.0, 0.0]}
+    # And each joint's position as its reading says it: degrees, from PartCAD's zero.
+    assert [frame["joints"]["swing"] for frame in frames] == pytest.approx([90.0, 94.0, 98.0, 102.0, 106.0, 110.0])
+    assert poses_feed.problem is None
+
+
+def test_the_manifest_says_the_ground_the_engine_added_and_what_the_run_was(tmp_path):
+    feed = pytest.importorskip("feed", reason="this PartCAD has no feeds")
+    asked, spool = _feed_asked(tmp_path)
+    scene = urdf_scene.Scene(pendulum(tmp_path))
+    urdf_scene.Feed(scene, asked, 0.0005, (0.0, 0.0, -1.62), 3.0)
+
+    manifest = feed.decode_manifest((spool / "manifest.json").read_bytes())
+    assert manifest["bodies"] == ["bar", "subject"]
+    assert manifest["added"] == [
+        {"kind": "plane", "origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "name": "ground"}
+    ]
+    assert manifest["timestep"] == 0.0005 and manifest["gravity"] == [0.0, 0.0, -1.62] and manifest["duration"] == 3.0
+    # A run on no ground says it added none.
+    (tmp_path / "bare").mkdir()
+    asked, spool = _feed_asked(tmp_path / "bare")
+    urdf_scene.Feed(scene, asked, 0.001, (0.0, 0.0, -9.81), 1.0, ground=False)
+    assert feed.decode_manifest((spool / "manifest.json").read_bytes())["added"] == []
+
+
+def test_a_run_asked_for_no_feed_writes_none(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    scene = urdf_scene.Scene(pendulum(tmp_path))
+    poses_feed = urdf_scene.Feed(scene, {"scene_file": "scene.urdf"}, 0.01, (0.0, 0.0, -9.81), 0.1)
+    assert not poses_feed
+    for simulated, poses, values in _swinging(scene, 10, 0.01):
+        poses_feed.watch(simulated, poses, values)
+    assert os.listdir(spool) == [] and poses_feed.problem is None
+
+
+def test_a_partcad_from_before_feeds_is_answered_as_it_always_was(tmp_path, monkeypatch):
+    """No 'feed' module to import: no producer, whatever the request holds."""
+    import builtins
+
+    real = builtins.__import__
+
+    def without_feed(name, *args, **kwargs):
+        if name == "feed":
+            raise ImportError("no feed here")
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_feed)
+    asked, spool = _feed_asked(tmp_path)
+    assert urdf_scene.feed_producer(asked) is None
+    assert not urdf_scene.Feed(urdf_scene.Scene(pendulum(tmp_path)), asked, 0.01, (0, 0, -9.81), 0.1)
+    assert os.listdir(spool) == []
+
+
+def test_a_joint_that_cannot_be_read_is_said_once_and_the_frames_go_on(tmp_path, monkeypatch):
+    feed = pytest.importorskip("feed", reason="this PartCAD has no feeds")
+    asked, spool = _feed_asked(tmp_path)
+    scene = urdf_scene.Scene(pendulum(tmp_path))
+    calls = []
+
+    def broken(*args, **kwargs):
+        calls.append(args)
+        raise ValueError("no such map")
+
+    monkeypatch.setattr(scene, "joints_reading", broken)
+    poses_feed = urdf_scene.Feed(scene, asked, 0.01, (0.0, 0.0, -9.81), 0.1)
+    for simulated, poses, values in _swinging(scene, 10, 0.01):
+        poses_feed.watch(simulated, poses, values)
+
+    frames = [feed.decode_frame((spool / n).read_bytes()) for n in sorted(os.listdir(spool)) if n.startswith("frame")]
+    assert len(frames) == 3 and all("joints" not in frame for frame in frames) and len(calls) == 1
+    assert poses_feed.problem == "the feed's frames say no joints: ValueError: no such map"
+
+
+def test_a_spool_that_cannot_be_written_stops_the_feed_and_says_why(tmp_path):
+    pytest.importorskip("feed", reason="this PartCAD has no feeds")
+    asked, spool = _feed_asked(tmp_path)
+    scene = urdf_scene.Scene(pendulum(tmp_path))
+    poses_feed = urdf_scene.Feed(scene, asked, 0.01, (0.0, 0.0, -9.81), 0.1)
+    spool.rename(tmp_path / "gone")
+    for simulated, poses, values in _swinging(scene, 10, 0.01):
+        poses_feed.watch(simulated, poses, values)
+    assert "the feed stopped at frame 0" in poses_feed.problem
+
+
+def test_a_position_is_a_number_or_one_per_parameter():
+    reading = {
+        "swing": {"type": "revolute", "pos": 30.0, "vel": 1.0},
+        "slide": {"type": "free", "pos": {"moveZ": 2.0, "moveX": 1.0}},
+        "ball": {"type": "ball", "quat": [1, 0, 0, 0]},
+    }
+    assert urdf_scene.frame_joints(reading) == {"swing": 30.0, "slide": [1.0, 2.0]}
+
+
+#
+# What a run keeps
+#
+
+
+def _a_run(directory, meshes="scene_meshes"):
+    """A run's directory as PartCAD and a plugin leave it: the scene, its meshes and names, its pieces, pictures."""
+    (directory / meshes).mkdir(parents=True)
+    (directory / meshes / "frame.stl").write_bytes(b"solid frame\nendsolid frame\n")
+    (directory / meshes / "bar.stl").write_bytes(b"solid bar\nendsolid bar\n")
+    mesh = '<visual><geometry><mesh filename="%s/%s.stl" scale="0.001 0.001 0.001"/></geometry></visual>'
+    scene = write(
+        directory,
+        [
+            link("world", 0),
+            link("frame", extra=mesh % (meshes, "frame")),
+            link("bar", extra=(mesh % (meshes, "bar")) * 2),
+        ],
+        [joint("world_to_frame", "fixed", "world", "frame"), joint("swing", "revolute", "frame", "bar", axis="0 0 1")],
+        sidecar={"names": {}, "bodies": {}, "joints": {}},
+    )
+    (directory / "scene_piece_0.urdf").write_text("<robot/>")
+    (directory / "snapshot-before.png").write_bytes(b"\x89PNG")
+    (directory / "isaac.log").write_text("started\n")
+    return scene
+
+
+def _kept(directory):
+    return json.loads((directory / "record.json").read_text())["kept"]
+
+
+def test_a_run_keeps_its_scene_its_meshes_and_its_names_and_nothing_else(tmp_path):
+    pytest.importorskip("record", reason="this PartCAD has no record writer")
+    scene = _a_run(tmp_path)
+    warnings = []
+
+    assert urdf_scene.keep({"record": str(tmp_path)}, scene, warnings) == ["urdf"]
+
+    # Listed where they are: the run's directory is the record, and nothing is copied.
+    assert _kept(tmp_path) == {
+        "urdf": ["scene.urdf", "scene_meshes/frame.stl", "scene_meshes/bar.stl", "scene.urdf.names.json"]
+    }
+    assert sorted(os.listdir(tmp_path)) == sorted(
+        ["scene.urdf", "scene_meshes", "scene.urdf.names.json", "scene_piece_0.urdf", "snapshot-before.png"]
+        + ["isaac.log", "record.json"]
+    )
+    assert warnings == []
+
+
+def test_the_meshes_are_kept_where_the_export_put_them(tmp_path):
+    pytest.importorskip("record", reason="this PartCAD has no record writer")
+    scene = _a_run(tmp_path, meshes="assets/parts")
+    urdf_scene.keep({"record": str(tmp_path)}, scene, [])
+    assert _kept(tmp_path)["urdf"][1:3] == ["assets/parts/frame.stl", "assets/parts/bar.stl"]
+
+
+def test_a_plugin_keeps_what_else_it_wrote_beside_the_scene(tmp_path):
+    pytest.importorskip("record", reason="this PartCAD has no record writer")
+    scene = _a_run(tmp_path)
+    kept = urdf_scene.keep({"record": str(tmp_path)}, scene, [], log=[str(tmp_path / "isaac.log")])
+    assert kept == ["log", "urdf"] and _kept(tmp_path)["log"] == ["isaac.log"]
+
+
+def test_a_mesh_reached_through_a_link_is_not_kept_and_is_said(tmp_path):
+    pytest.importorskip("record", reason="this PartCAD has no record writer")
+    elsewhere = tmp_path / "elsewhere"
+    run = tmp_path / "run"
+    run.mkdir()
+    scene = _a_run(elsewhere)
+    os.rename(scene, run / "scene.urdf")
+    os.rename(elsewhere / "scene.urdf.names.json", run / "scene.urdf.names.json")
+    os.symlink(elsewhere / "scene_meshes", run / "scene_meshes")
+    warnings = []
+
+    urdf_scene.keep({"record": str(run)}, str(run / "scene.urdf"), warnings)
+
+    assert _kept(run) == {"urdf": ["scene.urdf", "scene.urdf.names.json"]}
+    assert warnings == [
+        "'scene_meshes/%s.stl' is not kept for 'pc qual sim export': scene_meshes is a link, which a record does not"
+        " keep" % name
+        for name in ("frame", "bar")
+    ]
+
+
+def test_a_run_asked_for_no_record_keeps_nothing(tmp_path):
+    scene = _a_run(tmp_path)
+    assert urdf_scene.keep({"scene_file": scene}, scene, []) == []
+    assert not (tmp_path / "record.json").exists()
+
+
+def test_what_cannot_be_kept_is_said_and_costs_the_run_nothing(tmp_path):
+    pytest.importorskip("record", reason="this PartCAD has no record writer")
+    (tmp_path / "scene.urdf").write_text("<robot")
+    warnings = []
+    assert urdf_scene.keep({"record": str(tmp_path)}, str(tmp_path / "scene.urdf"), warnings) == []
+    assert len(warnings) == 1 and warnings[0].startswith("what the run used could not be kept")
+
+
+def test_what_a_scene_refers_to_is_read_from_it(tmp_path):
+    """Each mesh and texture beside the URDF, by its own path, once, in order; no URL, nothing outside its directory."""
+    scene = tmp_path / "scene.urdf"
+    scene.write_text(
+        '<robot><link name="a"><visual><geometry><mesh filename="m/one.stl"/></geometry>'
+        '<material name="x"><texture filename="t/wood.png"/></material></visual>'
+        '<collision><geometry><mesh filename="m/one.stl"/></geometry></collision></link>'
+        '<link name="b"><visual><geometry><mesh filename="./m/../m/two.stl"/></geometry></visual>'
+        '<visual><geometry><mesh filename="package://robot/three.stl"/></geometry></visual>'
+        '<visual><geometry><mesh filename="file:///abs/four.stl"/></geometry></visual>'
+        '<visual><geometry><mesh filename="/abs/five.stl"/></geometry></visual>'
+        '<visual><geometry><mesh filename="../outside.stl"/></geometry></visual></link></robot>'
+    )
+    assert urdf_scene.referenced(str(scene)) == [
+        os.path.join("m", "one.stl"),
+        os.path.join("t", "wood.png"),
+        os.path.join("m", "two.stl"),
+    ]
+
+
 def test_every_copy_of_this_file_is_this_file():
     """Kept identical in every plugin that carries it, as 'snapshot_raster.py' is (see 'copy.sh')."""
     here = os.path.dirname(os.path.abspath(__file__))

@@ -35,7 +35,12 @@ those that is not a call into its engine:
 * a fluid's lift on every body it fills ('Buoyancy'), from the sidecar's
   displacement and the request's medium;
 * what the scene looks like, for the pictures and the video ('Look', 'Film'),
-  drawn by 'snapshot_raster.py' from the URDF's own meshes.
+  drawn by 'snapshot_raster.py' from the URDF's own meshes -- for a PartCAD
+  from before it drew a run itself;
+* where every body is, frame by frame, for a PartCAD that draws the run itself
+  ('Feed', through PartCAD's 'feed'), in place of the pictures and the video;
+* what the run used, kept in PartCAD's record of it for `pc qual sim export`
+  ('keep', through PartCAD's 'record'): the scene, its meshes and its sidecar.
 
 It is the same file in every plugin that uses it -- the SAPIEN, PyBullet and
 Isaac Sim ones -- and is kept identical rather than shared, as
@@ -47,6 +52,7 @@ else.
 
 import math
 import os
+import re
 import time
 from xml.etree import ElementTree
 
@@ -1064,3 +1070,242 @@ class Film:
         except Exception as e:  # pylint: disable=broad-except
             warnings.append("the video could not be recorded: %s: %s" % (type(e).__name__, e))
             return None
+
+
+#
+# The poses PartCAD draws the run from
+#
+
+# What every engine here adds to the scene PartCAD wrote, as a feed's manifest
+# says it ('feed.ADDED_KINDS'): the ground ('ground: true'), a plane through the
+# origin facing up, in millimetres in the scene's frame -- which is the world's
+# for an engine that reads URDF, whatever way its gravity points.
+GROUND_PLANE = {"kind": "plane", "origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "name": "ground"}
+
+
+def feed_producer(request):
+    """The poses feed PartCAD asked for, as a producer of it (PartCAD's 'feed'), or None where it asked for none.
+
+    A PartCAD that draws a run itself (its 'feed: poses', on the plugin's
+    declaration) asks for where every body is, frame by frame, instead of
+    pictures and a video. One from before feeds asks for none and has no 'feed'
+    module to import; it is answered with the pictures and the video it asked
+    for, drawn here, as it always was.
+    """
+    if not isinstance(request, dict) or not request.get("feed"):
+        return None
+    try:
+        import feed
+    except ImportError:
+        return None
+    producer = feed.Producer(request)
+    return producer if producer.active else None
+
+
+def frame_joints(reading):
+    """Each joint's position out of a 'joints' reading, as a feed's frame says it: a number, or one per parameter.
+
+    A joint of one freedom is its 'pos', degrees or millimetres; one of
+    several - a free body's six - its parameters' in the order of their names,
+    as the Gazebo plugin writes them. What has no position is left out.
+    """
+    found = {}
+    for name, state in (reading or {}).items():
+        position = state.get("pos") if isinstance(state, dict) else None
+        if isinstance(position, dict):
+            values = [position[key] for key in sorted(position)]
+            if values and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+                found[name] = [float(v) for v in values]
+        elif isinstance(position, (int, float)) and not isinstance(position, bool):
+            found[name] = float(position)
+    return found
+
+
+class Feed:
+    """The poses feed of one run, written as it goes: where every body is, under PartCAD's names, at the feed's rate.
+
+    'watch' is called wherever the run's clock moves, as 'Film.watch' is, and
+    writes the frame due by then, if one is: every body's pose, the one its
+    readings report ('Scene.bodies_reading'), and each joint's position. It
+    asks 'link_poses' (link -> its pose in the world, metres) and
+    'joint_values' (what 'Scene.joints_reading' takes) only when a frame is due.
+    The manifest, written before the first frame, names the bodies, says what
+    the engine added to the scene PartCAD wrote - its ground - and the step,
+    the gravity and the length of the run, so that what PartCAD draws is what
+    the engine saw. Nothing here can fail the run: a spool that cannot be
+    written stops the feed, and 'problem' says why, for the run's warnings.
+    """
+
+    def __init__(self, scene, request, timestep, gravity, duration, ground=True):
+        self.scene = scene
+        self.producer = feed_producer(request)
+        self.joints_unread = None
+        if self.producer is not None:
+            self.producer.manifest(
+                sorted(scene.bodies),
+                [dict(GROUND_PLANE)] if ground else [],
+                timestep=float(timestep),
+                gravity=[float(v) for v in gravity],
+                duration=float(duration),
+            )
+
+    def __bool__(self):
+        return self.producer is not None
+
+    @property
+    def problem(self):
+        """Why the feed stopped short, or None."""
+        said = self.producer.problem if self.producer is not None else None
+        if self.joints_unread is not None:
+            unread = "the feed's frames say no joints: %s" % self.joints_unread
+            said = unread if said is None else "%s; %s" % (said, unread)
+        return said
+
+    def watch(self, simulated, link_poses, joint_values=None):
+        """Write the frame due by the simulated time 'simulated', if one is."""
+        if self.producer is None or not self.producer.due(simulated):
+            return
+        poses = link_poses() if callable(link_poses) else link_poses
+        joints = None
+        if joint_values is not None and self.joints_unread is None:
+            try:
+                values = joint_values() if callable(joint_values) else joint_values
+                body_poses = {
+                    self.scene.body(link): self.scene.body_pose(link, pose)
+                    for link, pose in poses.items()
+                    if link in self.scene.body_of_link
+                }
+                joints = frame_joints(self.scene.joints_reading(values, body_poses))
+            except Exception as e:  # pylint: disable=broad-except
+                # Where the bodies are is what PartCAD draws from; a joint that
+                # cannot be read is said once, and the frames go on without.
+                self.joints_unread = "%s: %s" % (type(e).__name__, e)
+        self.producer.frame(float(simulated), self.scene.bodies_reading(poses), joints or None)
+
+
+#
+# What a run keeps
+#
+
+# The kept type a URDF plugin keeps its scene under, for 'pc qual sim export -t urdf'.
+KEPT_SCENE = "urdf"
+
+# The elements a URDF names a file on, by 'filename': a mesh, and a material's texture.
+FILE_ELEMENTS = ("mesh", "texture")
+
+# A URL: what is not a file beside the scene ('package://', 'file://').
+URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def _inside(name):
+    """'name' as a path relative to the scene's directory, or None where it is no path inside it."""
+    if not name or URL.match(name):
+        return None
+    relative = os.path.normpath(name)
+    if os.path.isabs(relative) or relative in (os.curdir, os.pardir) or relative.startswith(os.pardir + os.sep):
+        return None
+    return relative
+
+
+def _link_on_the_way(base, relative):
+    """The first part of 'relative' below 'base' that is a link, relative to 'base'; None where none is."""
+    path = base
+    walked = []
+    for part in relative.split(os.sep):
+        path = os.path.join(path, part)
+        walked.append(part)
+        if os.path.islink(path):
+            return os.path.join(*walked)
+    return None
+
+
+def referenced(scene_file):
+    """The files the scene refers to beside it, each by its path relative to the scene's directory, once, in order.
+
+    Every mesh's and texture's 'filename', read from the URDF rather than
+    assumed: PartCAD's exporter writes its meshes under '<scene>_meshes/', and
+    a package that re-tunes the export can put them elsewhere. A URL
+    ('package://'), an absolute path and a path that leaves the scene's
+    directory are not the scene's to keep.
+    """
+    found = []
+    for element in ElementTree.parse(scene_file).getroot().iter():
+        if element.tag not in FILE_ELEMENTS:
+            continue
+        relative = _inside(element.get("filename"))
+        if relative is not None and relative not in found:
+            found.append(relative)
+    return found
+
+
+def record_of(request):
+    """PartCAD's record of this run ('record.Record'), or None where it asked for none or has no record writer."""
+    if not isinstance(request, dict) or not request.get("record"):
+        return None
+    try:
+        import record
+    except ImportError:
+        return None
+    kept = record.Record(request)
+    return kept if kept else None
+
+
+def keep_files(kept, kind, base, relatives, warnings):
+    """Keep each file 'relatives' names under 'base' as 'kind', but one reached through a link, which is said."""
+    for relative in relatives:
+        link = _link_on_the_way(base, relative)
+        if link is not None:
+            warnings.append(
+                "'%s' is not kept for 'pc qual sim export': %s is a link, which a record does not keep"
+                % (relative.replace(os.sep, "/"), link.replace(os.sep, "/"))
+            )
+            continue
+        if os.path.isfile(os.path.join(base, relative)):
+            kept.keep(kind, os.path.join(base, relative))
+
+
+def keep_scene(kept, scene_file, warnings, kind=KEPT_SCENE):
+    """Keep the scene the engine was started with as 'kind': the URDF, the files it refers to, and its sidecar.
+
+    All of it is in the run's directory already, which is the record, and is
+    listed rather than copied. As PartCAD wrote it, so that it opens in any
+    tool that reads URDF as it is; not the pieces an engine is handed one at a
+    time ('Scene.write_pieces'), which name their meshes where they are on this
+    machine and say nothing the scene does not.
+    """
+    base = os.path.dirname(os.path.abspath(scene_file))
+    kept.keep(kind, scene_file)
+    found = referenced(scene_file)
+    try:
+        import naming
+
+        sidecar = naming.sidecar_path(scene_file)
+    except (ImportError, AttributeError):
+        sidecar = None
+    if sidecar and os.path.lexists(sidecar):
+        found.append(os.path.relpath(sidecar, base))
+    keep_files(kept, kind, base, found, warnings)
+
+
+def keep(request, scene_file, warnings, **more):
+    """Keep what the run used in PartCAD's record of it, for 'pc qual sim export'; the types kept, sorted.
+
+    The scene, as 'urdf' ('keep_scene'), and 'more': type -> files in the
+    run's directory that a plugin keeps besides (Isaac Sim's log). Nothing
+    where PartCAD asked for no record. Never a reason for a run that has
+    already happened to fail: what cannot be kept is said into 'warnings'.
+    """
+    kept = record_of(request)
+    if kept is None:
+        return []
+    try:
+        keep_scene(kept, scene_file, warnings)
+        for kind, files in more.items():
+            for each in files:
+                if each and os.path.isfile(each):
+                    kept.keep(kind, each)
+        kept.write()
+    except Exception as e:  # pylint: disable=broad-except
+        warnings.append("what the run used could not be kept for 'pc qual sim export': %s: %s" % (type(e).__name__, e))
+        return []
+    return sorted(kept.kept)
